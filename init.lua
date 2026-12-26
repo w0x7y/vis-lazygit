@@ -225,8 +225,8 @@ local function palette()
   return {
     bg = default_bg,
     fg = pick_hex(s.fg, "STYLE_DEFAULT", "fore", "#c3ccd9"),
-    border = pick_hex(s.border, "STYLE_SEPARATOR", "fore", "#5e687d"),
-    inactive_border = pick_hex(s.inactive_border, "STYLE_SEPARATOR", "fore", "#3c424f"),
+    border = pick_hex(s.border, "STYLE_COMMENT", "fore", "#6b768c"),
+    inactive_border = pick_hex(s.inactive_border, "STYLE_COMMENT", "fore", "#565f70"),
     title = pick_hex(s.title, "STYLE_FUNCTION", "fore", "#7aa4e4"),
     active_border = pick_hex(s.active_border, "STYLE_FUNCTION", "fore", "#7aa4e4"),
     selected = pick_hex(s.selected, "STYLE_SELECTION", "back", "#3a404b"),

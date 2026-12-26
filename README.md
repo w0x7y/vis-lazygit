@@ -31,6 +31,12 @@ With [vis-plug](https://github.com/erf/vis-plug):
 { "w0x7y/vis-lazygit" },
 ```
 
+After `:plug-install`, build the float helper once on patched vis:
+
+```sh
+make -C "${VIS_PLUG_HOME:-${XDG_CACHE_HOME:-$HOME/.cache}/vis-plug}/plugins/vis-lazygit"
+```
+
 **Keymaps and commands.** Default mappings use `<Space>g` as the leader prefix:
 
 - `<Space>gg` or `:lazygit` opens lazygit at the git root of the current file.
@@ -67,7 +73,7 @@ init.lua          vis plugin: float renderer, stock launchers, theme sync and bu
 pty.c             small openpty + libvterm helper streamed through vis:communicate
 Makefile          builds vis-lazygit-pty and runs the test suite
 test/test.sh      helper, Lua and live vis PTY tests
-screenshots/      mockups for patched and stock vis
+screenshots/      screenshots for patched and stock vis
 ```
 
 **Limits.** `vis` does not expose mouse events to Lua, so the `win:text_pos` float is keyboard only. `win:text_pos` clips at each window boundary, so the float renders inside the focused window rather than across split separators. On stock vis outside tmux, lazygit takes over the full terminal and restarts on each launch.

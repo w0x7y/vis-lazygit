@@ -51,6 +51,8 @@ typedef struct {
 	bool cursor_visible;
 	VTermColor default_fg;
 	VTermColor default_bg;
+	VTermColor osc_palette[256];
+	bool osc_palette_set[256];
 } App;
 
 typedef struct {
@@ -158,6 +160,92 @@ static const VTermScreenCallbacks SCREEN_CBS = {
 	.resize = cb_resize,
 };
 
+static int parse_osc4_component(const char *s, size_t len) {
+	if (len == 0 || len > 4)
+		return -1;
+	unsigned int v = 0;
+	for (size_t i = 0; i < len; i++) {
+		char c = s[i];
+		unsigned int d;
+		if (c >= '0' && c <= '9') d = (unsigned int)(c - '0');
+		else if (c >= 'a' && c <= 'f') d = (unsigned int)(c - 'a' + 10);
+		else if (c >= 'A' && c <= 'F') d = (unsigned int)(c - 'A' + 10);
+		else return -1;
+		v = (v << 4) | d;
+	}
+	if (len == 1) return (int)(v * 17);
+	if (len == 2) return (int)v;
+	if (len == 3) return (int)(v >> 4);
+	return (int)(v >> 8);
+}
+
+/* Handle OSC 4 palette redefinitions (e.g. ncurses init_color in nested vis). */
+static int cb_osc_fallback(int command, VTermStringFragment frag, void *user) {
+	static char buf[256];
+	static size_t len = 0;
+	if (command != 4)
+		return 0;
+	if (frag.initial)
+		len = 0;
+	size_t room = sizeof(buf) - 1 - len;
+	size_t copy = frag.len < room ? frag.len : room;
+	if (copy > 0) {
+		memcpy(buf + len, frag.str, copy);
+		len += copy;
+		buf[len] = '\0';
+	}
+	if (!frag.final)
+		return 1;
+
+	App *app = (App *)user;
+	VTermState *state = vterm_obtain_state(app->vt);
+	char *p = buf;
+	while (*p) {
+		char *semi = strchr(p, ';');
+		if (!semi)
+			break;
+		int idx = atoi(p);
+		p = semi + 1;
+		char *next = strchr(p, ';');
+		if (next)
+			*next = '\0';
+		VTermColor col;
+		bool ok = false;
+		if (strncmp(p, "rgb:", 4) == 0) {
+			const char *r_s = p + 4;
+			const char *s1 = strchr(r_s, '/');
+			const char *s2 = s1 ? strchr(s1 + 1, '/') : NULL;
+			if (s1 && s2) {
+				int r = parse_osc4_component(r_s, (size_t)(s1 - r_s));
+				int g = parse_osc4_component(s1 + 1, (size_t)(s2 - (s1 + 1)));
+				int b = parse_osc4_component(s2 + 1, strlen(s2 + 1));
+				if (r >= 0 && g >= 0 && b >= 0) {
+					vterm_color_rgb(&col, (uint8_t)r, (uint8_t)g, (uint8_t)b);
+					ok = true;
+				}
+			}
+		} else if (parse_hex_color(p, &col)) {
+			ok = true;
+		}
+		if (ok && idx >= 0 && idx < 256) {
+			app->osc_palette[idx] = col;
+			app->osc_palette_set[idx] = true;
+			if (idx < 16)
+				vterm_state_set_palette_color(state, idx, &col);
+			mark_all_dirty(app);
+		}
+		if (!next)
+			break;
+		p = next + 1;
+	}
+	len = 0;
+	return 1;
+}
+
+static const VTermStateFallbacks STATE_FALLBACKS = {
+	.osc = cb_osc_fallback,
+};
+
 static size_t encode_utf8(uint32_t cp, char out[4]) {
 	if (cp < 0x20 || cp == 0x7f)
 		cp = ' ';
@@ -190,11 +278,15 @@ static StyleKey cell_style(App *app, const VTermScreenCell *cell, bool is_cursor
 
 	if (VTERM_COLOR_IS_DEFAULT_FG(&fg))
 		fg = app->default_fg;
+	else if (VTERM_COLOR_IS_INDEXED(&fg) && app->osc_palette_set[fg.indexed.idx])
+		fg = app->osc_palette[fg.indexed.idx];
 	else
 		vterm_screen_convert_color_to_rgb(app->screen, &fg);
 
 	if (VTERM_COLOR_IS_DEFAULT_BG(&bg))
 		bg = app->default_bg;
+	else if (VTERM_COLOR_IS_INDEXED(&bg) && app->osc_palette_set[bg.indexed.idx])
+		bg = app->osc_palette[bg.indexed.idx];
 	else
 		vterm_screen_convert_color_to_rgb(app->screen, &bg);
 
@@ -435,6 +527,7 @@ int main(int argc, char **argv) {
 	VTermState *state = vterm_obtain_state(app.vt);
 	vterm_state_set_default_colors(state, &app.default_fg, &app.default_bg);
 	apply_palette(state, palette_csv);
+	vterm_state_set_unrecognised_fallbacks(state, &STATE_FALLBACKS, &app);
 
 	app.screen = vterm_obtain_screen(app.vt);
 	vterm_screen_set_callbacks(app.screen, &SCREEN_CBS, &app);
